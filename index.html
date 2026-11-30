@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>メイドキャラ 比較ビューア</title>
+<title>メイドキャラ ビューア</title>
 <style>
   * { margin:0; padding:0; box-sizing:border-box; }
   html, body { height:100%; }
@@ -26,18 +26,6 @@
   }
   #bar { width:min(70vw, 280px); height:10px; border-radius:6px; background:#ffffffa8; overflow:hidden; }
   #barfill { height:100%; width:0%; background:#e08bb0; border-radius:6px; transition:width .2s; }
-  .chars {
-    padding: 10px 12px 0;
-    display:flex; gap:8px; justify-content:center; flex-wrap:wrap;
-  }
-  .chars button {
-    font-family:inherit; font-size:15px; font-weight:700;
-    padding: 10px 16px; border-radius:999px; border:2px solid #7a6fc0;
-    background:#fff; color:#7a6fc0; cursor:pointer;
-    box-shadow: 0 2px 6px rgba(90,74,156,.16);
-  }
-  .chars button.on { background:#7a6fc0; color:#fff; }
-  .chars button:disabled { opacity:.55; cursor:wait; }
   .anims {
     padding: 10px 12px 2px;
     display:flex; gap:8px; justify-content:center; flex-wrap:wrap;
@@ -62,11 +50,9 @@
 </head>
 <body>
 <header>
-  <h1>🎀 メイドキャラ 比較ビューア 🎀</h1>
-  <p>上のボタンでキャラ、下のボタンで動きを切り替えられます</p>
+  <h1>🎀 メイドキャラ ビューア 🎀</h1>
+  <p>下のボタンで動きを切り替えられます</p>
 </header>
-
-<div class="chars" id="chars"></div>
 
 <div id="stage">
   <div id="loading">
@@ -84,11 +70,6 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-
-const CHARS = [
-  { key: 'berry',  file: 'berry.glb',  label: '29日の子（ベレー帽）' },
-  { key: 'melody', file: 'melody.glb', label: '25日の子（短いスカート）' },
-];
 
 const ANIMS = [
   { name: 'Idle_9',           label: '🧍 待機' },
@@ -177,17 +158,6 @@ new ResizeObserver(resize).observe(stage);
 resize();
 
 // ---- Buttons ----
-const charWrap = document.getElementById('chars');
-const charButtons = {};
-for (const c of CHARS) {
-  const b = document.createElement('button');
-  b.textContent = c.label;
-  b.dataset.char = c.key;
-  b.addEventListener('click', () => loadCharacter(c.key));
-  charWrap.appendChild(b);
-  charButtons[c.key] = b;
-}
-
 const btnWrap = document.getElementById('anims');
 const buttons = {};
 for (const a of ANIMS) {
@@ -201,13 +171,10 @@ for (const a of ANIMS) {
 
 // ---- Model / animation ----
 let mixer = null;
-let model = null;
-let actions = {};
+const actions = {};
 let currentAction = null;
-let currentAnim = 'Idle_9';
-let currentChar = null;
-let ready = false;
-let loadToken = 0;
+let currentAnim = null;
+let bakedMaterial = null;
 
 function selectAnim(name) {
   const action = actions[name];
@@ -223,102 +190,50 @@ function selectAnim(name) {
   currentAnim = name;
 }
 
-function disposeCurrentModel() {
-  if (!model) return;
-  if (mixer) {
-    mixer.stopAllAction();
-    mixer.uncacheRoot(model);
-    mixer = null;
-  }
-  scene.remove(model);
-  model.traverse((o) => {
-    if (o.isMesh || o.isSkinnedMesh) {
-      if (o.geometry) o.geometry.dispose();
-      const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
-      for (const m of mats) {
-        for (const key of Object.keys(m)) {
-          const v = m[key];
-          if (v && v.isTexture) v.dispose();
-        }
-        m.dispose();
-      }
-    }
-  });
-  model = null;
-  actions = {};
-  currentAction = null;
-}
-
-function loadCharacter(key) {
-  const def = CHARS.find((c) => c.key === key);
-  if (!def || key === currentChar) return;
-  const token = ++loadToken;
-  ready = false;
-  currentChar = key;
-  for (const c of CHARS) {
-    charButtons[c.key].classList.toggle('on', c.key === key);
-    charButtons[c.key].disabled = true;
-  }
-  loadingEl.style.display = 'flex';
-  barfill.style.width = '0%';
-  pct.textContent = '0%';
-
-  disposeCurrentModel();
-
-  const manager = new THREE.LoadingManager();
-  manager.onProgress = (url, loaded, total) => {
-    const p = total ? Math.round(loaded / total * 100) : 0;
-    barfill.style.width = p + '%';
-    pct.textContent = p + '%';
-  };
-  const loader = new GLTFLoader(manager);
-  loader.load(def.file, (gltf) => {
-    if (token !== loadToken) return; // a newer load superseded this one
-    model = gltf.scene;
-    model.traverse((o) => {
-      if (o.isMesh) {
-        o.castShadow = true;
-        o.frustumCulled = false;
-        const mats = Array.isArray(o.material) ? o.material : [o.material];
-        for (const m of mats) m.envMapIntensity = 0.4;
-      }
-    });
-    scene.add(model);
-
-    mixer = new THREE.AnimationMixer(model);
-    actions = {};
-    for (const clip of gltf.animations) {
-      const action = mixer.clipAction(clip);
-      action.setLoop(THREE.LoopRepeat);
-      actions[clip.name] = action;
-    }
-
-    loadingEl.style.display = 'none';
-    for (const c of CHARS) charButtons[c.key].disabled = false;
-    ready = true;
-    selectAnim(actions[currentAnim] ? currentAnim : 'Idle_9');
-  }, undefined, (err) => {
-    if (token !== loadToken) return;
-    pct.textContent = '読み込みに失敗しました。通信環境の良い場所で開き直してください';
-    for (const c of CHARS) charButtons[c.key].disabled = false;
-    console.error(err);
-  });
-}
-
-loadCharacter('berry');
-
-// Hooks for automated verification.
-window.__viewer = {
-  scene, camera, renderer, controls,
-  get mixer() { return mixer; },
-  get actions() { return actions; },
-  get model() { return model; },
-  get currentAnim() { return currentAnim; },
-  get currentChar() { return currentChar; },
-  get ready() { return ready; },
-  selectAnim,
-  loadCharacter,
+const manager = new THREE.LoadingManager();
+manager.onProgress = (url, loaded, total) => {
+  const p = total ? Math.round(loaded / total * 100) : 0;
+  barfill.style.width = p + '%';
+  pct.textContent = p + '%';
 };
+
+const loader = new GLTFLoader(manager);
+loader.load('berry.glb', (gltf) => {
+  const model = gltf.scene;
+  model.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.frustumCulled = false;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        m.envMapIntensity = 0.4;
+        if (m.name === 'BakedMaterial' || m.name === 'maid2_baked' || (m.map && !bakedMaterial)) bakedMaterial = m;
+      }
+    }
+  });
+  scene.add(model);
+
+  mixer = new THREE.AnimationMixer(model);
+  for (const clip of gltf.animations) {
+    const action = mixer.clipAction(clip);
+    action.setLoop(THREE.LoopRepeat);
+    actions[clip.name] = action;
+  }
+
+  loadingEl.style.display = 'none';
+  selectAnim('Idle_9');
+
+  // Hooks for automated verification.
+  window.__viewer = {
+    scene, camera, renderer, mixer, actions, controls,
+    get material() { return bakedMaterial; },
+    get currentAnim() { return currentAnim; },
+    selectAnim,
+  };
+}, undefined, (err) => {
+  pct.textContent = '読み込みに失敗しました。通信環境の良い場所で開き直してください';
+  console.error(err);
+});
 
 const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
